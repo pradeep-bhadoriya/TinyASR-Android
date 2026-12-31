@@ -30,6 +30,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
             <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+            <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
             <application android:label="TinyASR Demo" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="false">
               <activity android:name=".MainActivity" android:exported="true">
                 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -50,6 +51,8 @@ jobs:
               super.onCreate(b); web=new WebView(this); setContentView(web);
               web.getSettings().setJavaScriptEnabled(true);
               web.getSettings().setDomStorageEnabled(true);
+              // Record loads the model and requests microphone access before starting Web Audio.
+              web.getSettings().setMediaPlaybackRequiresUserGesture(false);
               web.getSettings().setAllowFileAccess(false);
               web.getSettings().setAllowContentAccess(false);
               web.setWebViewClient(new WebViewClient(){
