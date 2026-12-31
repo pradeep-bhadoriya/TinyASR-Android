@@ -16,6 +16,50 @@ jobs:
       - name: Generate Android project
         run: |
           mkdir -p app/src/main/java/org/tinyasr/wrapper
+          mkdir -p app/src/main/assets
+          cat > app/src/main/assets/models.js <<'JS'
+          (() => {
+            if (location.origin !== 'https://dkaraush.github.io' ||
+                location.pathname !== '/tinyasr/web/' || window.modelCacheInstalled ||
+                typeof fetchModelFile !== 'function' || !window.caches) return;
+            window.modelCacheInstalled = true;
+            const download = fetchModelFile;
+            const dl = document.getElementById('dl');
+            const statusLine = document.getElementById('status');
+            let saved = false;
+            if (dl) new MutationObserver(() => {
+              const label = dl.firstChild;
+              if (saved && label?.nodeType === 3 && label.data.startsWith('Downloading the ')) {
+                label.data = label.data.replace('Downloading the ', 'Loading the saved ');
+              }
+            }).observe(dl, {childList: true});
+            fetchModelFile = async function(name) {
+              const url = new URL(name, location.href);
+              if (url.origin !== location.origin || !/^\/tinyasr\/models\/[\w-]+\.tzf$/.test(url.pathname))
+                return download(name);
+              saved = false;
+              let cache;
+              try {
+                cache = await caches.open('tinyasr-language-v1');
+                const hit = await cache.match(url.href);
+                if (hit) {
+                  saved = true;
+                  if (statusLine?.textContent === 'Downloading the model…')
+                    statusLine.textContent = 'Loading saved model…';
+                  return hit;
+                }
+              } catch (err) { console.warn('Model cache read failed', err); }
+              const response = await download(name);
+              if (cache && response.status === 200) {
+                // Save the complete response, including the gzip variant, under the logical model URL.
+                try {
+                  cache.put(url.href, response.clone()).catch(err => console.warn('Model save failed', err));
+                } catch (err) { console.warn('Model save failed', err); }
+              }
+              return response;
+            };
+          })();
+          JS
           cat > settings.gradle <<'GRADLE'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
@@ -24,7 +68,7 @@ jobs:
           GRADLE
           cat > app/build.gradle <<'GRADLE'
           plugins { id 'com.android.application' version '8.7.3' }
-          android { namespace 'org.tinyasr.wrapper'; compileSdk 35; defaultConfig { applicationId 'org.tinyasr.wrapper'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' } }
+          android { namespace 'org.tinyasr.wrapper'; compileSdk 35; defaultConfig { applicationId 'org.tinyasr.wrapper'; minSdk 26; targetSdk 34; versionCode 2; versionName '1.1' } }
           GRADLE
           cat > app/src/main/AndroidManifest.xml <<'XML'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -55,7 +99,19 @@ jobs:
               web.getSettings().setMediaPlaybackRequiresUserGesture(false);
               web.getSettings().setAllowFileAccess(false);
               web.getSettings().setAllowContentAccess(false);
+              StringBuilder script = new StringBuilder();
+              try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                  new java.io.InputStreamReader(getAssets().open("models.js"), "UTF-8"))) {
+                String line;
+                while ((line = reader.readLine()) != null) script.append(line).append((char)10);
+              } catch (java.io.IOException e) {
+                android.util.Log.w("TinyASR", "Cannot load model cache script", e);
+              }
               web.setWebViewClient(new WebViewClient(){
+                @Override public void onPageFinished(WebView view, String url) {
+                  if ("https://dkaraush.github.io/tinyasr/web/".equals(url))
+                    view.evaluateJavascript(script.toString(), null);
+                }
                 @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r){return !"https".equals(r.getUrl().getScheme()) || !"dkaraush.github.io".equals(r.getUrl().getHost());}
               });
               web.setWebChromeClient(new WebChromeClient(){
